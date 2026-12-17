@@ -28,15 +28,14 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.lutielog.R
-import com.example.lutielog.ui.theme.IOSSystemBlue
 import com.example.lutielog.ui.theme.IOSSystemOrange
-import com.example.lutielog.ui.theme.IOSSystemRed
 
 private val FRONT_PARTS = listOf(
     "胸" to R.drawable.muscle_front_chest,
@@ -56,35 +55,19 @@ private val BACK_PARTS = listOf(
 @Composable
 fun MuscleAnalysisCard(analysis: List<MuscleAnalysis>) {
     var front by remember { mutableIntStateOf(1) } // 1=正面 0=背面
-    var mode by remember { mutableIntStateOf(0) }  // 0=训练量 1=恢复中 2=久未练
+    var mode by remember { mutableIntStateOf(0) }  // 0=训练量 1=距上次训练
 
-    val now = System.currentTimeMillis()
-    val heatColor = when (mode) {
-        0 -> IOSSystemBlue
-        1 -> IOSSystemOrange
-        else -> IOSSystemRed
+    val today = java.time.LocalDate.now()
+    val heatColor = if (mode == 0) MaterialTheme.colorScheme.primary else IOSSystemOrange
+    fun daysAgo(timestamp: Long): Long {
+        val date = java.time.Instant.ofEpochMilli(timestamp).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+        return (today.toEpochDay() - date.toEpochDay()).coerceAtLeast(0)
     }
-
     fun intensityOf(group: String): Float {
-        val a = analysis.firstOrNull { it.muscleGroup == group } ?: return 0f
-        return when (mode) {
-            0 -> {
-                val max = analysis.maxOf { it.volume }.coerceAtLeast(1.0)
-                (a.volume / max).toFloat()
-            }
-            1 -> {
-                // 恢复中：刚练（需恢复）色深，72h 后已恢复色浅；从未训练则无需恢复
-                val last = a.lastTrainedAt ?: return 0f
-                val hours = (now - last) / 3_600_000.0
-                (1f - hours / 72f).toFloat().coerceIn(0f, 1f)
-            }
-            else -> {
-                // 久未训练：越久没练色越深，满 7 天到顶；从未训练视为最久未练
-                val last = a.lastTrainedAt ?: return 1f
-                val days = (now - last) / 86_400_000.0
-                (days / 7f).toFloat().coerceIn(0f, 1f)
-            }
-        }
+        val muscle = analysis.firstOrNull { it.muscleGroup == group } ?: return 0f
+        if (mode == 0) return (muscle.volume / analysis.maxOf { it.volume }.coerceAtLeast(1.0)).toFloat()
+        val last = muscle.lastTrainedAt ?: return 0f
+        return (1f - daysAgo(last).coerceAtMost(7) / 7f).coerceAtLeast(0.08f)
     }
 
     Card(
@@ -98,7 +81,7 @@ fun MuscleAnalysisCard(analysis: List<MuscleAnalysis>) {
 
             Spacer(modifier = Modifier.height(12.dp))
             // 模式分段
-            val modeLabels = listOf("训练量去向", "恢复中", "久未训练")
+            val modeLabels = listOf("训练量分布", "距上次训练")
             SegmentedRow(
                 options = modeLabels,
                 selected = mode,
@@ -113,13 +96,15 @@ fun MuscleAnalysisCard(analysis: List<MuscleAnalysis>) {
                     .fillMaxWidth()
                     .height(286.dp)
                     .clip(RoundedCornerShape(14.dp))
-                    .background(Color(0xFFF2F3F7))
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
             ) {
                 val bodyDrawable = if (front == 1)
                     R.drawable.muscle_front_body else R.drawable.muscle_back_body
                 Image(
                     painter = painterResource(bodyDrawable),
                     contentDescription = null,
+                    colorFilter = ColorFilter.tint(lerp(MaterialTheme.colorScheme.surface,
+                        MaterialTheme.colorScheme.onSurfaceVariant, .32f), BlendMode.Modulate),
                     modifier = Modifier.fillMaxWidth().height(286.dp),
                     contentScale = ContentScale.Fit
                 )
@@ -132,6 +117,7 @@ fun MuscleAnalysisCard(analysis: List<MuscleAnalysis>) {
                         contentDescription = null,
                         modifier = Modifier.fillMaxWidth().height(286.dp),
                         contentScale = ContentScale.Fit,
+                        colorFilter = ColorFilter.tint(MaterialTheme.colorScheme.onSurfaceVariant),
                         alpha = 0.5f
                     )
                     // 热力着色
@@ -159,11 +145,7 @@ fun MuscleAnalysisCard(analysis: List<MuscleAnalysis>) {
 
             Spacer(modifier = Modifier.height(12.dp))
             // 图例
-            val (lowLabel, highLabel) = when (mode) {
-                0 -> "少" to "多"
-                1 -> "已恢复" to "刚练"
-                else -> "近期" to "久未练"
-            }
+            val (lowLabel, highLabel) = if (mode == 0) "少" to "多" else "7 天及更早" to "今天"
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.Center
@@ -186,6 +168,15 @@ fun MuscleAnalysisCard(analysis: List<MuscleAnalysis>) {
             }
 
             Spacer(modifier = Modifier.height(8.dp))
+            if (mode == 1) {
+                analysis.sortedByDescending { it.lastTrainedAt }.forEach { muscle ->
+                    muscle.lastTrainedAt?.let { last ->
+                        val days = daysAgo(last)
+                        Text("${muscle.muscleGroup} · ${if (days == 0L) "今天练过" else "${days} 天前练过"}",
+                            modifier = Modifier.padding(vertical = 2.dp), fontSize = 14.sp)
+                    }
+                }
+            }
             Text(
                 "肌肉图：Ryan Graves / CC BY 4.0",
                 fontSize = 9.sp,
@@ -205,7 +196,7 @@ private fun SegmentedRow(
     Row(
         modifier = modifier
             .clip(RoundedCornerShape(10.dp))
-            .background(Color(0xFFEDEFF4))
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
             .padding(3.dp),
         horizontalArrangement = Arrangement.spacedBy(3.dp)
     ) {
@@ -224,7 +215,7 @@ private fun SegmentedRow(
                     label,
                     fontSize = 13.sp,
                     fontWeight = if (isSel) FontWeight.SemiBold else FontWeight.Medium,
-                    color = if (isSel) IOSSystemBlue else MaterialTheme.colorScheme.onSurfaceVariant
+                    color = if (isSel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }

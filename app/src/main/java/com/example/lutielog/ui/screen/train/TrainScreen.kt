@@ -1,9 +1,13 @@
 package com.example.lutielog.ui.screen.train
 
-import android.content.Context
+import android.net.Uri
+import android.provider.Settings
+import com.example.lutielog.LutieLogApp
+import android.app.Activity
+import android.content.Intent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import android.os.Build
-import android.os.VibrationEffect
-import android.os.Vibrator
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -41,6 +45,8 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -85,7 +91,6 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
-import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filter
 import com.example.lutielog.data.MetricInputType
@@ -93,21 +98,29 @@ import com.example.lutielog.data.MetricSpec
 import com.example.lutielog.data.SetSummary
 import com.example.lutielog.data.entity.Exercise
 import com.example.lutielog.data.entity.WorkoutSet
-import com.example.lutielog.data.repository.WorkoutRepository
-import com.example.lutielog.ui.theme.IOSSystemBlue
-import com.example.lutielog.ui.theme.IOSSystemGreen
-import com.example.lutielog.ui.theme.IOSSystemGray6
+import com.example.lutielog.ui.theme.trainingStatusColors
+import com.example.lutielog.ui.theme.HomeButtonStyle
+import com.example.lutielog.ui.theme.LocalWorkoutTheme
+import com.example.lutielog.ui.theme.HandsetTrainingButton
+import com.example.lutielog.pose.ExerciseVision
+import com.example.lutielog.pose.PoseCaptureActivity
+import com.example.lutielog.pose.VisionExercise
+import com.example.lutielog.pose.VISION_SESSION
+import com.example.lutielog.pose.VISION_EXERCISE
+import com.example.lutielog.pose.VISION_SET
+import com.example.lutielog.pose.VISION_RULE
+import com.example.lutielog.pose.VISION_REPS
+import com.example.lutielog.pose.readPoseScoreResult
 
 @Composable
-fun TrainScreen(repository: WorkoutRepository) {
-    val viewModel: TrainViewModel = viewModel(factory = TrainViewModel.provideFactory(repository))
+fun TrainScreen(viewModel: TrainViewModel) {
     val state by viewModel.uiState.collectAsState()
     val context = LocalContext.current
-
-    LaunchedEffect(state.timerJustFinished) {
-        if (state.timerJustFinished) {
-            vibrate(context)
-            viewModel.resetTimerFinishedFlag()
+    val capture = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val data = result.data
+        if (result.resultCode == Activity.RESULT_OK && data != null) {
+            viewModel.applyPoseCount(data.getLongExtra(VISION_SESSION, -1), data.getLongExtra(VISION_EXERCISE, -1),
+                data.getStringExtra(VISION_SET), data.getIntExtra(VISION_REPS, 0), readPoseScoreResult(context, data))
         }
     }
 
@@ -135,7 +148,7 @@ fun TrainScreen(repository: WorkoutRepository) {
         }
     }
 
-    // 回到前台时按真实时间校准组间歇倒计时，保证后台/灭屏期间计时不丢、到点正常震动
+    // 系统负责到点震动，页面恢复时只校准显示。
     DisposableEffect(Unit) {
         val owner = context as? LifecycleOwner
         val observer = LifecycleEventObserver { _, event ->
@@ -148,10 +161,17 @@ fun TrainScreen(repository: WorkoutRepository) {
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        if (!state.isTraining) {
+        if (!state.ready && !state.isTraining) {
+            androidx.compose.material3.CircularProgressIndicator(Modifier.align(Alignment.Center))
+        } else if (!state.isTraining) {
             NotTrainingContent(onStart = { viewModel.startTraining() })
         } else {
-            TrainingContent(state = state, viewModel = viewModel)
+            TrainingContent(state = state, viewModel = viewModel) { rule, exerciseId ->
+                val session = state.sessionId ?: return@TrainingContent
+                capture.launch(Intent(context, PoseCaptureActivity::class.java)
+                    .putExtra(VISION_SESSION, session).putExtra(VISION_EXERCISE, exerciseId)
+                    .putExtra(VISION_SET, state.poseSetKey(exerciseId)).putExtra(VISION_RULE, rule.id))
+            }
         }
 
         if (state.showExercisePicker) {
@@ -181,27 +201,6 @@ fun TrainScreen(repository: WorkoutRepository) {
     }
 }
 
-/**
- * 震动：强提示，兼容各版本
- */
-private fun vibrate(context: Context) {
-    try {
-        val vibrator = context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator ?: return
-        if (!vibrator.hasVibrator()) return
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            // 强双脉冲：震500ms-停200ms-震500ms，使用最大振幅
-            val timings = longArrayOf(0, 500, 200, 500)
-            val amplitudes = intArrayOf(0, 255, 0, 255)
-            vibrator.vibrate(VibrationEffect.createWaveform(timings, amplitudes, -1))
-        } else {
-            @Suppress("DEPRECATION")
-            vibrator.vibrate(longArrayOf(0, 500, 200, 500), -1)
-        }
-    } catch (e: Exception) {
-        // 静默失败
-    }
-}
-
 @Composable
 private fun NotTrainingContent(onStart: () -> Unit) {
     Column(
@@ -218,13 +217,15 @@ private fun NotTrainingContent(onStart: () -> Unit) {
             color = MaterialTheme.colorScheme.onBackground
         )
         Spacer(modifier = Modifier.height(24.dp))
-        Button(
+        if (LocalWorkoutTheme.current.homeButtonStyle == HomeButtonStyle.Compact) {
+            HandsetTrainingButton("开始训练", HomeButtonStyle.Compact, true, onStart)
+        } else Button(
             onClick = onStart,
             modifier = Modifier
                 .fillMaxWidth()
                 .height(56.dp),
             shape = RoundedCornerShape(16.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = IOSSystemBlue)
+            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
         ) {
             Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(24.dp))
             Spacer(modifier = Modifier.width(8.dp))
@@ -234,7 +235,7 @@ private fun NotTrainingContent(onStart: () -> Unit) {
 }
 
 @Composable
-private fun TrainingContent(state: TrainUiState, viewModel: TrainViewModel) {
+private fun TrainingContent(state: TrainUiState, viewModel: TrainViewModel, onCapture: (VisionExercise, Long) -> Unit) {
     Column(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
             modifier = Modifier
@@ -243,6 +244,17 @@ private fun TrainingContent(state: TrainUiState, viewModel: TrainViewModel) {
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            state.rotation?.slots?.getOrNull(state.slotIndex)?.let { slot ->
+                item {
+                    Text("${state.rotation.title} · 动作 ${state.slotIndex + 1}/${state.rotation.slots.size}")
+                    val active = state.selectedExercise
+                    if (active != null && state.supersetPartner == null && state.currentSets.size < state.targetSetCount) {
+                        TextButton(onClick = viewModel::swapPlannedExercise, enabled = !state.savingSet && !state.isFinishing) {
+                            Text("换为 " + if (active.name == slot.main) slot.backup else slot.main)
+                        }
+                    }
+                }
+            }
             // 已完成动作组
             items(state.completedGroups, key = { it.groupId }) { group ->
                 CompletedGroupCard(group = group)
@@ -252,7 +264,7 @@ private fun TrainingContent(state: TrainUiState, viewModel: TrainViewModel) {
             val exercise = state.selectedExercise
             if (exercise != null) {
                 item(key = "current") {
-                    CurrentExerciseSection(state = state, viewModel = viewModel)
+                    CurrentExerciseSection(state = state, viewModel = viewModel, onCapture = onCapture)
                 }
             } else {
                 // 没有当前动作：显示添加下一动作入口
@@ -285,6 +297,29 @@ private fun TrainingContent(state: TrainUiState, viewModel: TrainViewModel) {
 
         // 底部操作区：结束训练入口始终可达，避免做完直接退出导致会话未收尾
         Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+            val main = state.selectedExercise
+            if (main != null) {
+                val partner = state.supersetPartner
+                val active = if (partner != null && state.activeExerciseId == partner.id) partner else main
+                val single = active.trackMode == "single"
+                fun reached(exercise: Exercise) = state.currentSets.count { it.exerciseId == exercise.id } >=
+                    (if (exercise.trackMode == "single") 1 else state.targetSetCount)
+                val complete = reached(main) && (partner == null || reached(partner))
+                val metrics = MetricSpec.keys(active.metrics)
+                val valid = state.metricInputs.values.any { (it.toDoubleOrNull() ?: 0.0) > 0 } &&
+                    (single || "reps" !in metrics || (state.metricInputs["reps"]?.toIntOrNull() ?: 0) > 0)
+                val enabled = !state.savingSet && !state.isFinishing
+                Button(onClick = { if (complete) viewModel.finishExercise() else viewModel.addSet() },
+                    enabled = enabled && (complete || valid), modifier = Modifier.fillMaxWidth().height(52.dp),
+                    shape = RoundedCornerShape(14.dp)) {
+                    Text(if (complete) "完成该动作" else if (single) "保存记录" else "完成本组",
+                        fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                }
+                if (complete && !single) {
+                    TextButton(onClick = viewModel::addSet, enabled = enabled && valid,
+                        modifier = Modifier.fillMaxWidth()) { Text("再加一组") }
+                }
+            }
             if (state.selectedExercise == null) {
                 // 动作间隙：醒目的描边主按钮
                 OutlinedButton(
@@ -331,10 +366,10 @@ private fun CompletedGroupCard(group: ExerciseGroup) {
                     modifier = Modifier
                         .size(28.dp)
                         .clip(RoundedCornerShape(8.dp))
-                        .background(IOSSystemGreen.copy(alpha = 0.15f)),
+                        .background(trainingStatusColors.completed.copy(alpha = 0.15f)),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(Icons.Default.Check, contentDescription = null, tint = IOSSystemGreen, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Default.Check, contentDescription = null, tint = trainingStatusColors.completed, modifier = Modifier.size(18.dp))
                 }
                 Spacer(modifier = Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
@@ -377,7 +412,7 @@ private fun CompletedGroupCard(group: ExerciseGroup) {
 private fun setSummary(set: WorkoutSet): String = SetSummary.of(set)
 
 @Composable
-private fun CurrentExerciseSection(state: TrainUiState, viewModel: TrainViewModel) {
+private fun CurrentExerciseSection(state: TrainUiState, viewModel: TrainViewModel, onCapture: (VisionExercise, Long) -> Unit) {
     val main = state.selectedExercise ?: return
     val partner = state.supersetPartner
     // 当前正在录入的动作（超级组时可能是伙伴）
@@ -386,8 +421,6 @@ private fun CurrentExerciseSection(state: TrainUiState, viewModel: TrainViewMode
     val isSingle = exercise.trackMode == "single"
     val isTimedSet = exercise.metrics == "dur_sec"
     val activeSets = state.currentSets.filter { it.exerciseId == exercise.id }
-    val isLastSet = activeSets.isNotEmpty() &&
-            (isSingle || activeSets.size >= state.targetSetCount)
 
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -417,10 +450,10 @@ private fun CurrentExerciseSection(state: TrainUiState, viewModel: TrainViewMode
                             Box(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(4.dp))
-                                    .background(IOSSystemBlue.copy(alpha = 0.12f))
+                                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f))
                                     .padding(horizontal = 6.dp, vertical = 2.dp)
                             ) {
-                                Text(badge, fontSize = 10.sp, color = IOSSystemBlue, fontWeight = FontWeight.Medium)
+                                Text(badge, fontSize = 10.sp, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Medium)
                             }
                         }
                     }
@@ -430,14 +463,14 @@ private fun CurrentExerciseSection(state: TrainUiState, viewModel: TrainViewMode
                         text = if (activeSets.isEmpty()) "单条记录" else "已记录",
                         fontSize = 14.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = IOSSystemBlue
+                        color = MaterialTheme.colorScheme.primary
                     )
                 } else {
                     Text(
                         text = "${activeSets.size}/${state.targetSetCount}组",
                         fontSize = 14.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = IOSSystemBlue
+                        color = MaterialTheme.colorScheme.primary
                     )
                 }
             }
@@ -449,7 +482,7 @@ private fun CurrentExerciseSection(state: TrainUiState, viewModel: TrainViewMode
                         .fillMaxWidth()
                         .height(6.dp)
                         .clip(RoundedCornerShape(3.dp))
-                        .background(IOSSystemGray6)
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
                 ) {
                     Box(
                         modifier = Modifier
@@ -460,39 +493,39 @@ private fun CurrentExerciseSection(state: TrainUiState, viewModel: TrainViewMode
                             )
                             .height(6.dp)
                             .clip(RoundedCornerShape(3.dp))
-                            .background(IOSSystemBlue)
+                            .background(MaterialTheme.colorScheme.primary)
                     )
                 }
             }
 
+            if (state.pendingPoseScore != null) {
+                Text("已附上本组视觉评分", style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary)
+            }
             // 超级组控制
             if (!isSingle) {
                 Spacer(modifier = Modifier.height(10.dp))
                 if (partner == null) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(IOSSystemGray6)
-                            .clickable { viewModel.startPickingPartner() }
-                            .padding(vertical = 9.dp),
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(Icons.Default.SwapHoriz, contentDescription = null, tint = IOSSystemBlue, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("组成超级组（加一个伙伴动作交替做）", fontSize = 13.sp, color = IOSSystemBlue, fontWeight = FontWeight.Medium)
+                    var menuOpen by remember(exercise.id) { mutableStateOf(false) }
+                    Box {
+                        TextButton(onClick = { menuOpen = true }) { Text("更多") }
+                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                            DropdownMenuItem(text = { Text("组成超级组") }, onClick = {
+                                menuOpen = false
+                                viewModel.startPickingPartner()
+                            })
+                        }
                     }
                 } else {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(10.dp))
-                            .background(IOSSystemBlue.copy(alpha = 0.08f))
+                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.08f))
                             .padding(horizontal = 12.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(Icons.Default.SwapHoriz, contentDescription = null, tint = IOSSystemBlue, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Default.SwapHoriz, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             "超级组：${main.name} + ${partner.name}",
@@ -540,8 +573,8 @@ private fun CurrentExerciseSection(state: TrainUiState, viewModel: TrainViewMode
                         backgroundContent = {
                             val direction = dismissState.dismissDirection
                             val (bgColor, bgIcon, bgAlign) = when (direction) {
-                                SwipeToDismissBoxValue.StartToEnd -> Triple(IOSSystemBlue, Icons.Default.ContentCopy, Alignment.CenterStart)
-                                SwipeToDismissBoxValue.EndToStart -> Triple(Color(0xFFFF3B30), Icons.Default.Delete, Alignment.CenterEnd)
+                                SwipeToDismissBoxValue.StartToEnd -> Triple(MaterialTheme.colorScheme.primary, Icons.Default.ContentCopy, Alignment.CenterStart)
+                                SwipeToDismissBoxValue.EndToStart -> Triple(MaterialTheme.colorScheme.error, Icons.Default.Delete, Alignment.CenterEnd)
                                 else -> Triple(Color.Transparent, null, Alignment.Center)
                             }
                             Box(
@@ -552,7 +585,11 @@ private fun CurrentExerciseSection(state: TrainUiState, viewModel: TrainViewMode
                                     .padding(horizontal = 20.dp),
                                 contentAlignment = bgAlign
                             ) {
-                                if (bgIcon != null) Icon(bgIcon, contentDescription = null, tint = Color.White)
+                                if (bgIcon != null) {
+                                    val iconColor = if (direction == SwipeToDismissBoxValue.StartToEnd)
+                                        MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onError
+                                    Icon(bgIcon, contentDescription = null, tint = iconColor)
+                                }
                             }
                         }
                     ) {
@@ -564,9 +601,9 @@ private fun CurrentExerciseSection(state: TrainUiState, viewModel: TrainViewMode
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             val typeColor = when (set.setType) {
-                                "warmup" -> Color(0xFFFF9500)
-                                "drop" -> Color(0xFFAF52DE)
-                                else -> IOSSystemBlue
+                                "warmup" -> trainingStatusColors.warmup
+                                "drop" -> trainingStatusColors.drop
+                                else -> MaterialTheme.colorScheme.primary
                             }
                             Box(
                                 modifier = Modifier
@@ -604,13 +641,13 @@ private fun CurrentExerciseSection(state: TrainUiState, viewModel: TrainViewMode
                 }
             }
 
-            if (activeSets.isEmpty()) {
-                Text(
-                    text = if (isSingle) "填写本次数据后保存（各项选填）" else "填写数据，完成第一组",
-                    fontSize = 13.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(vertical = 8.dp)
-                )
+            val previous = activeSets.lastOrNull() ?: state.referenceSet?.takeIf { it.exerciseId == exercise.id }
+            if (previous != null && (!isSingle || activeSets.isEmpty())) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("${if (activeSets.isEmpty()) "上次" else "上组"}  ${setSummary(previous)}",
+                        modifier = Modifier.weight(1f), fontSize = 15.sp)
+                    TextButton(onClick = viewModel::reusePrevious) { Text("沿用上组") }
+                }
             }
 
             // 组类型选择 + 动态指标录入（单条保存后隐藏录入）
@@ -622,7 +659,7 @@ private fun CurrentExerciseSection(state: TrainUiState, viewModel: TrainViewMode
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(10.dp))
-                        .background(IOSSystemGray6)
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
                         .padding(3.dp),
                     horizontalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
@@ -641,13 +678,20 @@ private fun CurrentExerciseSection(state: TrainUiState, viewModel: TrainViewMode
                                 typeLabel,
                                 fontSize = 13.sp,
                                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                color = if (selected) IOSSystemBlue else MaterialTheme.colorScheme.onSurfaceVariant
+                                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
                 }
                 Spacer(modifier = Modifier.height(10.dp))
 
+                val rule = ExerciseVision.forExercise(exercise.name)
+                if (rule != null && "reps" in metricKeys) {
+                    OutlinedButton(onClick = { onCapture(rule, exercise.id) }, enabled = !state.savingSet && !state.isFinishing) {
+                        Text(rule.captureTitle)
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                }
                 metricKeys.chunked(2).forEach { rowKeys ->
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
@@ -675,41 +719,7 @@ private fun CurrentExerciseSection(state: TrainUiState, viewModel: TrainViewMode
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            // 操作按钮
-            if (isLastSet && activeSets.isNotEmpty()) {
-                Button(
-                    onClick = { viewModel.finishExercise() },
-                    modifier = Modifier.fillMaxWidth().height(50.dp),
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = IOSSystemGreen)
-                ) {
-                    Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(20.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("完成该动作", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                }
-                // 达到目标后仍允许追加组
-                if (!isSingle) {
-                    TextButton(
-                        onClick = { viewModel.addSet() },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("再加一组", fontSize = 14.sp)
-                    }
-                }
-            } else {
-                Button(
-                    onClick = { viewModel.addSet() },
-                    modifier = Modifier.fillMaxWidth().height(50.dp),
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = IOSSystemBlue)
-                ) {
-                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(20.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(if (isSingle) "保存记录" else "完成本组", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                }
-            }
+
         }
     }
 }
@@ -721,7 +731,7 @@ private fun AddNextExerciseSection(completedCount: Int, onAddNext: () -> Unit) {
             .fillMaxWidth()
             .clickable { onAddNext() },
         shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = IOSSystemBlue.copy(alpha = 0.06f)),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.06f)),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
         Row(
@@ -729,13 +739,13 @@ private fun AddNextExerciseSection(completedCount: Int, onAddNext: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center
         ) {
-            Icon(Icons.Default.Add, contentDescription = null, tint = IOSSystemBlue, modifier = Modifier.size(22.dp))
+            Icon(Icons.Default.Add, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
             Spacer(modifier = Modifier.width(8.dp))
             Text(
                 text = if (completedCount > 0) "添加下一个动作" else "选择第一个动作",
                 fontSize = 16.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = IOSSystemBlue
+                color = MaterialTheme.colorScheme.primary
             )
         }
     }
@@ -754,11 +764,20 @@ private fun RestTimer(
     val minutes = seconds / 60
     val secs = seconds % 60
     val timeText = String.format("%02d:%02d", minutes, secs)
+    val context = LocalContext.current
+    val alarms = (context.applicationContext as LutieLogApp).restAlarms
+    var exactAllowed by remember { mutableStateOf(alarms.exactAllowed) }
+    var showBatteryHelp by remember { mutableStateOf(false) }
+    val appInfo = remember(context) { Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}")) }
+    val access = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        exactAllowed = alarms.exactAllowed
+        if (exactAllowed) alarms.active()?.let(alarms::arm)
+    }
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(IOSSystemBlue.copy(alpha = 0.08f))
+            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.08f))
             .padding(horizontal = 20.dp, vertical = 12.dp)
     ) {
         Row(
@@ -768,7 +787,7 @@ private fun RestTimer(
         ) {
             Column {
                 Text("组间休息", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(timeText, fontSize = 28.sp, fontWeight = FontWeight.Bold, color = IOSSystemBlue)
+                Text(timeText, fontSize = 28.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
             }
             Row {
                 if (isRunning) {
@@ -790,7 +809,7 @@ private fun RestTimer(
                     modifier = Modifier
                         .weight(1f)
                         .clip(RoundedCornerShape(8.dp))
-                        .background(if (selected) IOSSystemBlue else MaterialTheme.colorScheme.surface)
+                        .background(if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface)
                         .clickable { onAdjust(opt) }
                         .padding(vertical = 6.dp),
                     contentAlignment = Alignment.Center
@@ -805,12 +824,30 @@ private fun RestTimer(
                         label,
                         fontSize = 12.sp,
                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                        color = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
+                        color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
         }
+        if (Build.VERSION.SDK_INT >= 31 && !exactAllowed) {
+            val settings = Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${context.packageName}"))
+            TextButton(onClick = {
+                try { access.launch(settings) }
+                catch (_: android.content.ActivityNotFoundException) {
+                    access.launch(appInfo)
+                }
+            }) { Text("开启精确休息提醒") }
+        } else if (Build.MANUFACTURER.equals("OPPO", ignoreCase = true)) {
+            TextButton(onClick = { showBatteryHelp = true }) { Text("锁屏震动设置") }
+        }
     }
+    if (showBatteryHelp) AlertDialog(
+        onDismissRequest = { showBatteryHelp = false },
+        title = { Text("锁屏时提醒延迟？") },
+        text = { Text("在应用详情中打开「耗电管理」，选择「完全允许后台行为」，让组间倒计时在熄屏后继续运行。") },
+        confirmButton = { TextButton(onClick = { showBatteryHelp = false; access.launch(appInfo) }) { Text("打开应用详情") } },
+        dismissButton = { TextButton(onClick = { showBatteryHelp = false }) { Text("关闭") } },
+    )
 }
 
 @Composable
@@ -893,7 +930,7 @@ private fun ExercisePickerDialog(
                                     Box(
                                         modifier = Modifier
                                             .clip(RoundedCornerShape(8.dp))
-                                            .background(if (active) IOSSystemBlue else IOSSystemGray6)
+                                            .background(if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant)
                                             .clickable { frontView = isFront }
                                             .padding(horizontal = 20.dp, vertical = 6.dp)
                                     ) {
@@ -901,7 +938,7 @@ private fun ExercisePickerDialog(
                                             label,
                                             fontSize = 13.sp,
                                             fontWeight = FontWeight.Medium,
-                                            color = if (active) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
+                                            color = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
                                     Spacer(modifier = Modifier.width(8.dp))
@@ -929,7 +966,7 @@ private fun ExercisePickerDialog(
                                         modifier = Modifier
                                             .weight(1f)
                                             .clip(RoundedCornerShape(8.dp))
-                                            .background(if (selected) IOSSystemBlue else IOSSystemGray6)
+                                            .background(if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant)
                                             .clickable { tappedGroup = group }
                                             .padding(vertical = 7.dp),
                                         contentAlignment = Alignment.Center
@@ -938,7 +975,7 @@ private fun ExercisePickerDialog(
                                             text = group,
                                             fontSize = 12.sp,
                                             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                            color = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
+                                            color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
                                 }
@@ -949,12 +986,12 @@ private fun ExercisePickerDialog(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(12.dp))
-                                    .background(IOSSystemGreen.copy(alpha = 0.12f))
+                                    .background(trainingStatusColors.completed.copy(alpha = 0.12f))
                                     .clickable { bodyGroup = "有氧" }
                                     .padding(vertical = 12.dp),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Text("有氧 / 心肺（跑步机、单车、跳绳…）", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = IOSSystemGreen)
+                                Text("有氧 / 心肺（跑步机、单车、跳绳…）", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = trainingStatusColors.completed)
                             }
                         } else {
                             // 某部位下钻动作列表
@@ -987,7 +1024,7 @@ private fun ExercisePickerDialog(
                                         text = group,
                                         fontSize = 13.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = IOSSystemBlue,
+                                        color = MaterialTheme.colorScheme.primary,
                                         modifier = Modifier.padding(top = 12.dp, bottom = 4.dp, start = 4.dp)
                                     )
                                 }
@@ -1006,7 +1043,7 @@ private fun ExercisePickerDialog(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(10.dp))
-                            .background(IOSSystemGray6)
+                            .background(MaterialTheme.colorScheme.surfaceVariant)
                             .padding(3.dp),
                         horizontalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
@@ -1028,7 +1065,7 @@ private fun ExercisePickerDialog(
                                     label,
                                     fontSize = 13.sp,
                                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                    color = if (selected) IOSSystemBlue else MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
@@ -1078,10 +1115,10 @@ private fun ExerciseRow(exercise: Exercise, onSelect: (Exercise) -> Unit) {
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(3.dp))
-                            .background(IOSSystemBlue.copy(alpha = 0.1f))
+                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.1f))
                             .padding(horizontal = 4.dp, vertical = 1.dp)
                     ) {
-                        Text(modeBadge, fontSize = 9.sp, color = IOSSystemBlue)
+                        Text(modeBadge, fontSize = 9.sp, color = MaterialTheme.colorScheme.primary)
                     }
                 }
             }
@@ -1126,7 +1163,7 @@ private fun SetCountDialog(
             Button(
                 onClick = onConfirm,
                 shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = IOSSystemBlue)
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
             ) { Text("确认") }
         },
         dismissButton = {

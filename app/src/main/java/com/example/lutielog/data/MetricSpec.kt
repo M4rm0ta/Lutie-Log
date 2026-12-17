@@ -36,9 +36,22 @@ object MetricSpec {
 
     fun field(key: String): MetricField? = fields[key]
 
-    /** 去掉数值多余的小数尾零：60.0 -> "60"，8.5 -> "8.5" */
-    fun trimNum(v: Double): String =
-        if (v == v.toLong().toDouble()) v.toLong().toString() else String.format("%.1f", v)
+    fun trimNum(v: Double): String = if (!v.isFinite()) "—" else java.math.BigDecimal.valueOf(v)
+        .setScale(2, java.math.RoundingMode.HALF_UP).stripTrailingZeros().toPlainString()
+
+    fun inputsFor(set: WorkoutSet, metrics: String): Map<String, String> {
+        val values = mapOf(
+            "weight" to set.weightKg, "reps" to set.reps.toDouble(),
+            "dur_sec" to set.durationSec.toDouble(), "dur_min" to set.durationSec / 60.0,
+            "dist_km" to set.distanceM / 1000.0, "dist_m" to set.distanceM,
+            "speed" to set.speed, "incline" to set.incline,
+            "resistance" to set.resistanceLevel.toDouble(), "calories" to set.calories.toDouble()
+        )
+        return keys(metrics).mapNotNull { key ->
+            values[key]?.takeIf { it > 0 && it.isFinite() }?.let { key to trimNum(it) }
+        }.toMap()
+    }
+
 }
 
 /** 一条组/单条记录的通用文字摘要，训练页与历史页共用 */

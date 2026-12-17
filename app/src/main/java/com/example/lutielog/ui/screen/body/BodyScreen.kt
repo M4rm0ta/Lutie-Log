@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -29,6 +30,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -37,7 +42,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -49,10 +53,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.lutielog.data.entity.BodyWeight
 import com.example.lutielog.data.repository.WorkoutRepository
-import com.example.lutielog.ui.theme.IOSSystemBlue
-import com.example.lutielog.ui.theme.IOSSystemGray6
-import com.example.lutielog.ui.theme.IOSSystemGreen
-import com.example.lutielog.ui.theme.IOSSystemRed
+import com.example.lutielog.ui.theme.trainingStatusColors
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -80,11 +81,11 @@ fun BodyScreen(repository: WorkoutRepository) {
                     modifier = Modifier
                         .size(40.dp)
                         .clip(CircleShape)
-                        .background(IOSSystemBlue)
+                        .background(MaterialTheme.colorScheme.primary)
                         .clickable { viewModel.showAdd() },
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(Icons.Default.Add, contentDescription = "记录体重", tint = Color.White, modifier = Modifier.size(22.dp))
+                    Icon(Icons.Default.Add, contentDescription = "记录体重", tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(22.dp))
                 }
             }
 
@@ -96,22 +97,21 @@ fun BodyScreen(repository: WorkoutRepository) {
                         Text(
                             "点右上角 + 记录第一次体重",
                             fontSize = 13.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
             } else {
+                val days = remember(state.weights, java.time.ZoneId.systemDefault()) { dailyWeights(state.weights, java.time.ZoneId.systemDefault()) }
                 LazyColumn(
                     modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     item { CurrentWeightCard(state) }
-                    item { WeightTrendCard(state.chartPoints) }
-                    item {
-                        WeightHistoryCard(
-                            weights = state.weights,
-                            onDelete = { viewModel.delete(it) }
-                        )
+                    item { WeightTrendCard(days) }
+                    item { Text("每日记录", fontSize = 18.sp, fontWeight = FontWeight.SemiBold) }
+                    items(days.size, key = { days[days.lastIndex - it].date.toEpochDay() }) { index ->
+                        WeightDayCard(days[days.lastIndex - index], viewModel::delete)
                     }
                     item { Spacer(modifier = Modifier.height(16.dp)) }
                 }
@@ -166,8 +166,8 @@ private fun CurrentWeightCard(state: BodyUiState) {
             if (diff != null) {
                 val (changeColor, changeText) = when {
                     kotlin.math.abs(diff) < 0.05 -> MaterialTheme.colorScheme.onSurfaceVariant to "持平"
-                    diff > 0 -> IOSSystemRed to "↑ ${String.format("%.1f", diff)}kg"
-                    else -> IOSSystemGreen to "↓ ${String.format("%.1f", -diff)}kg"
+                    diff > 0 -> MaterialTheme.colorScheme.error to "↑ ${String.format("%.1f", diff)}kg"
+                    else -> trainingStatusColors.completed to "↓ ${String.format("%.1f", -diff)}kg"
                 }
                 Text(changeText, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = changeColor)
             }
@@ -176,112 +176,71 @@ private fun CurrentWeightCard(state: BodyUiState) {
 }
 
 @Composable
-private fun WeightTrendCard(points: List<BodyWeight>) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Text("体重趋势", fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-            Spacer(modifier = Modifier.height(12.dp))
-            if (points.size < 2) {
-                Box(modifier = Modifier.fillMaxWidth().height(120.dp), contentAlignment = Alignment.Center) {
-                    Text("再记录一次即可看到趋势", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+private fun WeightTrendCard(days: List<WeightDay>) {
+    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("体重趋势", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+            Text("每日平均体重（kg）", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (days.size == 1) {
+                Text("${days.first().date}   ${weightLabel(days.first().averageKg)} kg")
+                Text("再记录一个日期即可看到趋势", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else if (days.isNotEmpty()) {
+                val min = kotlin.math.floor(days.minOf { it.averageKg } * 10) / 10 - 0.1
+                val max = kotlin.math.ceil(days.maxOf { it.averageKg } * 10) / 10 + 0.1
+                Row(Modifier.fillMaxWidth().height(142.dp)) {
+                    Column(Modifier.fillMaxHeight().padding(end = 8.dp), verticalArrangement = Arrangement.SpaceBetween) {
+                        listOf(max, (max + min) / 2, min).forEach { Text(weightLabel(it), fontSize = 12.sp) }
+                    }
+                    val grid = MaterialTheme.colorScheme.outlineVariant
+                    val lineColor = MaterialTheme.colorScheme.primary
+                    Canvas(Modifier.weight(1f).fillMaxHeight().padding(horizontal = 4.dp, vertical = 6.dp)) {
+                        val first = days.first().date.toEpochDay()
+                        val span = (days.last().date.toEpochDay() - first).toFloat()
+                        for (step in 0..2) {
+                            val y = size.height * step / 2
+                            drawLine(grid, Offset(0f, y), Offset(size.width, y))
+                        }
+                        val points = days.map { day ->
+                            Offset(size.width * (day.date.toEpochDay() - first) / span,
+                                ((max - day.averageKg) / (max - min) * size.height).toFloat())
+                        }
+                        points.zipWithNext().forEach { (from, to) -> drawLine(lineColor, from, to, 3.dp.toPx()) }
+                        points.forEach { drawCircle(lineColor, 3.dp.toPx(), it) }
+                    }
                 }
-            } else {
-                WeightTrendChart(points = points, modifier = Modifier.fillMaxWidth().height(160.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(days.first().date.toString(), fontSize = 12.sp)
+                    Text(days.last().date.toString(), fontSize = 12.sp)
+                }
             }
         }
     }
 }
 
-@Composable
-private fun WeightTrendChart(points: List<BodyWeight>, modifier: Modifier) {
-    val weights = points.map { it.weightKg }
-    val minW = weights.minOrNull() ?: 0.0
-    val maxW = weights.maxOrNull() ?: 0.0
-    val range = (maxW - minW).coerceAtLeast(1.0)
-    val low = minW - range * 0.2
-    val high = maxW + range * 0.2
-    val fillBrush = Brush.verticalGradient(
-        listOf(IOSSystemBlue.copy(alpha = 0.22f), IOSSystemBlue.copy(alpha = 0.0f))
-    )
-
-    Canvas(modifier = modifier) {
-        val n = points.size
-        val stepX = size.width / (n - 1).coerceAtLeast(1)
-        fun yOf(w: Double): Float = ((high - w) / (high - low) * size.height).toFloat()
-
-        val linePath = Path().apply {
-            moveTo(0f, yOf(weights.first()))
-            points.forEachIndexed { i, p -> lineTo(i * stepX, yOf(p.weightKg)) }
-        }
-        val areaPath = Path().apply {
-            moveTo(0f, yOf(weights.first()))
-            points.forEachIndexed { i, p -> lineTo(i * stepX, yOf(p.weightKg)) }
-            lineTo(size.width, size.height)
-            lineTo(0f, size.height)
-            close()
-        }
-
-        drawPath(areaPath, brush = fillBrush)
-        drawPath(
-            linePath,
-            color = IOSSystemBlue,
-            style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
-        )
-        points.forEachIndexed { i, p ->
-            val center = Offset(i * stepX, yOf(p.weightKg))
-            drawCircle(Color.White, radius = 5.dp.toPx(), center = center)
-            drawCircle(IOSSystemBlue, radius = 3.5.dp.toPx(), center = center)
-        }
-    }
-}
+private fun weightLabel(value: Double): String = String.format(Locale.CHINA, "%.1f", value)
 
 @Composable
-private fun WeightHistoryCard(weights: List<BodyWeight>, onDelete: (Long) -> Unit) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
-    ) {
-        Column(modifier = Modifier.padding(vertical = 4.dp)) {
-            Text(
-                "历史记录",
-                fontSize = 17.sp,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp)
-            )
-            weights.forEach { rec ->
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(formatDate(rec.measuredAt), fontSize = 15.sp, fontWeight = FontWeight.Medium)
-                        val sub = if (rec.bodyFatPct > 0)
-                            "体脂 ${String.format("%.1f", rec.bodyFatPct)}%" else ""
-                        if (sub.isNotEmpty()) {
-                            Text(sub, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
+private fun WeightDayCard(day: WeightDay, onDelete: (Long) -> Unit) {
+    var expanded by rememberSaveable(day.date.toEpochDay()) { mutableStateOf(false) }
+    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+            Row(Modifier.fillMaxWidth().clickable { expanded = !expanded }.padding(vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(day.date.toString(), fontWeight = FontWeight.SemiBold)
+                    Text("${day.records.size} 次测量 · ${if (expanded) "收起原始记录" else "展开原始记录"}",
+                        fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Text("均值 ${weightLabel(day.averageKg)} kg", color = MaterialTheme.colorScheme.primary)
+            }
+            if (expanded) day.records.forEach { record ->
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(formatDate(record.measuredAt), fontSize = 14.sp)
+                        if (record.bodyFatPct > 0) Text("体脂 ${weightLabel(record.bodyFatPct)}%", fontSize = 12.sp)
                     }
-                    Text(
-                        String.format("%.1f kg", rec.weightKg),
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = IOSSystemBlue
-                    )
-                    IconButton(onClick = { onDelete(rec.id) }, modifier = Modifier.size(32.dp)) {
-                        Icon(
-                            Icons.Default.Delete,
-                            contentDescription = "删除",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
+                    Text("${weightLabel(record.weightKg)} kg")
+                    IconButton(onClick = { onDelete(record.id) }) { Icon(Icons.Default.Delete, contentDescription = "删除该次测量") }
                 }
             }
         }
@@ -316,6 +275,8 @@ private fun AddWeightDialog(
                     value = fatInput,
                     onValueChange = onFatChange,
                     label = { Text("体脂率 (%) · 选填") },
+                    isError = fatInput.isNotBlank() && fatInput.toDoubleOrNull()?.let { it in 0.0..100.0 } != true,
+                    supportingText = { if ((fatInput.toDoubleOrNull() ?: 0.0) > 100) Text("体脂率上限为 100%") },
                     singleLine = true,
                     shape = RoundedCornerShape(12.dp),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -324,7 +285,8 @@ private fun AddWeightDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onSave) { Text("保存", color = IOSSystemBlue, fontWeight = FontWeight.SemiBold) }
+            TextButton(onClick = onSave, enabled = weightInput.toDoubleOrNull()?.let { it in 20.0..300.0 } == true &&
+                (fatInput.isBlank() || fatInput.toDoubleOrNull()?.let { it in 0.0..100.0 } == true)) { Text("保存", fontWeight = FontWeight.SemiBold) }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("取消") }

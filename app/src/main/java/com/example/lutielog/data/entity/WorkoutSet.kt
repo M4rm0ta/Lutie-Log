@@ -41,5 +41,6 @@ data class WorkoutSet(
     val resistanceLevel: Int = 0,     // 阻力档位
     val calories: Int = 0,            // 卡路里 kcal
     val note: String = "",
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    val poseScore: String? = null
 )

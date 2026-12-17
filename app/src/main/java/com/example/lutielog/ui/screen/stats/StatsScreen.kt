@@ -43,7 +43,6 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.lutielog.data.repository.WorkoutRepository
 import com.example.lutielog.ui.theme.IOSSystemBlue
-import com.example.lutielog.ui.theme.IOSSystemGray6
 import com.example.lutielog.ui.theme.IOSSystemGreen
 import com.example.lutielog.ui.theme.IOSSystemOrange
 import com.example.lutielog.ui.theme.IOSSystemRed
@@ -57,7 +56,9 @@ import com.patrykandpatrick.vico.compose.cartesian.data.CartesianValueFormatter
 import com.patrykandpatrick.vico.compose.cartesian.data.columnModel
 import com.patrykandpatrick.vico.compose.cartesian.layer.ColumnCartesianLayer
 import com.patrykandpatrick.vico.compose.common.Fill
+import com.patrykandpatrick.vico.compose.common.ProvideVicoTheme
 import com.patrykandpatrick.vico.compose.common.component.rememberLineComponent
+import com.patrykandpatrick.vico.compose.m3.common.rememberM3VicoTheme
 import androidx.compose.ui.graphics.SolidColor
 
 @Composable
@@ -85,9 +86,9 @@ fun StatsScreen(repository: WorkoutRepository) {
                     contentAlignment = Alignment.Center
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("完成训练后这里会生成统计", fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("近 7 天暂无训练", fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Spacer(modifier = Modifier.height(6.dp))
-                        Text("先去记录一次训练吧", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f))
+                        Text("先去记录一次训练吧", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
                 return@Column
@@ -97,20 +98,38 @@ fun StatsScreen(repository: WorkoutRepository) {
                 modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                item {
+                    Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surface)) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("常练动作变化", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                            if (state.changes.isEmpty()) Text("同一动作完成两场训练后可对比正式组",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            else {
+                                Text("上场 → 最近一场，同重量优先", fontSize = 13.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                state.changes.forEach { change ->
+                                    Text(change.name, fontWeight = FontWeight.SemiBold)
+                                    Text("${change.before}  →  ${change.after}", color = MaterialTheme.colorScheme.primary)
+                                }
+                            }
+                        }
+                    }
+                }
                 // 概览卡片 2x2
                 item {
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
                         OverviewCard(
                             modifier = Modifier.weight(1f),
                             icon = Icons.Default.FitnessCenter,
-                            tint = IOSSystemBlue,
+                            tint = MaterialTheme.colorScheme.primary,
                             value = "${state.totalSessions}",
                             label = "总训练次数"
                         )
                         OverviewCard(
                             modifier = Modifier.weight(1f),
                             icon = Icons.Default.Schedule,
-                            tint = IOSSystemGreen,
+                            tint = MaterialTheme.colorScheme.primary,
                             value = formatHours(state.totalDurationMin),
                             label = "总训练时长"
                         )
@@ -121,14 +140,14 @@ fun StatsScreen(repository: WorkoutRepository) {
                         OverviewCard(
                             modifier = Modifier.weight(1f),
                             icon = Icons.Default.LocalFireDepartment,
-                            tint = IOSSystemOrange,
-                            value = "${String.format("%.0f", state.totalVolume / 1000)}k",
+                            tint = MaterialTheme.colorScheme.primary,
+                            value = formatAxisVolume(state.totalVolume),
                             label = "总训练量 kg"
                         )
                         OverviewCard(
                             modifier = Modifier.weight(1f),
                             icon = Icons.Default.EmojiEvents,
-                            tint = IOSSystemRed,
+                            tint = MaterialTheme.colorScheme.primary,
                             value = "${state.totalSets}",
                             label = "总完成组数"
                         )
@@ -209,6 +228,16 @@ private fun OverviewCard(
 
 @Composable
 private fun WeeklyVolumeCard(weekVolume: List<DayVolume>, weekSessions: Int) {
+    if (weekSessions == 0 || weekVolume.none { it.volume > 0 }) {
+        Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("近 7 天", fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
+                Text(if (weekSessions == 0) "近 7 天暂无训练" else "已训练 ${weekSessions} 次，这 7 天记录的负重训练量为 0 kg",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        return
+    }
     val modelProducer = remember { CartesianChartModelProducer() }
     val labels = weekVolume.map { it.dayLabel }
 
@@ -226,7 +255,7 @@ private fun WeeklyVolumeCard(weekVolume: List<DayVolume>, weekSessions: Int) {
     }
 
     val column = rememberLineComponent(
-        fill = Fill(SolidColor(IOSSystemBlue)),
+        fill = Fill(SolidColor(MaterialTheme.colorScheme.primary)),
         thickness = 14.dp
     )
 
@@ -243,24 +272,27 @@ private fun WeeklyVolumeCard(weekVolume: List<DayVolume>, weekSessions: Int) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text("近 7 天训练量 (kg)", fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-                Text("本周 $weekSessions 练", fontSize = 13.sp, color = IOSSystemBlue, fontWeight = FontWeight.Medium)
+                Text("近 7 天 $weekSessions 练", fontSize = 13.sp, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Medium)
             }
             Spacer(modifier = Modifier.height(12.dp))
-            CartesianChartHost(
-                chart = rememberCartesianChart(
-                    rememberColumnCartesianLayer(
-                        columnProvider = ColumnCartesianLayer.ColumnProvider.series(column)
+            ProvideVicoTheme(rememberM3VicoTheme(lineColor = MaterialTheme.colorScheme.outlineVariant,
+                textColor = MaterialTheme.colorScheme.onSurfaceVariant)) {
+                CartesianChartHost(
+                    chart = rememberCartesianChart(
+                        rememberColumnCartesianLayer(
+                            columnProvider = ColumnCartesianLayer.ColumnProvider.series(column)
+                        ),
+                        startAxis = VerticalAxis.rememberStart(
+                            valueFormatter = CartesianValueFormatter { _, value, _ ->
+                                formatAxisVolume(value)
+                            }
+                        ),
+                        bottomAxis = HorizontalAxis.rememberBottom(valueFormatter = bottomFormatter)
                     ),
-                    startAxis = VerticalAxis.rememberStart(
-                        valueFormatter = CartesianValueFormatter { _, value, _ ->
-                            formatAxisVolume(value)
-                        }
-                    ),
-                    bottomAxis = HorizontalAxis.rememberBottom(valueFormatter = bottomFormatter)
-                ),
-                modelProducer = modelProducer,
-                modifier = Modifier.fillMaxWidth().height(180.dp)
-            )
+                    modelProducer = modelProducer,
+                    modifier = Modifier.fillMaxWidth().height(180.dp)
+                )
+            }
         }
     }
 }
@@ -291,14 +323,14 @@ private fun MuscleDistributionCard(distribution: List<MuscleStat>) {
                 ) {
                     Text(stat.muscleGroup, fontSize = 14.sp, modifier = Modifier.width(44.dp))
                     Box(
-                        modifier = Modifier.weight(1f).height(14.dp).clip(RoundedCornerShape(7.dp)).background(IOSSystemGray6)
+                        modifier = Modifier.weight(1f).height(14.dp).clip(RoundedCornerShape(7.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh)
                     ) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth(stat.ratio.coerceIn(0.02f, 1f))
                                 .height(14.dp)
                                 .clip(RoundedCornerShape(7.dp))
-                                .background(colorMap[stat.muscleGroup] ?: IOSSystemBlue)
+                                .background(colorMap[stat.muscleGroup] ?: MaterialTheme.colorScheme.primary)
                         )
                     }
                     Spacer(modifier = Modifier.width(10.dp))
@@ -335,7 +367,7 @@ private fun PersonalRecordCard(records: List<PersonalRecord>) {
                         "${String.format("%.1f", record.maxWeight)} kg × ${record.reps}",
                         fontSize = 15.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = IOSSystemBlue
+                        color = MaterialTheme.colorScheme.primary
                     )
                 }
             }
@@ -345,6 +377,8 @@ private fun PersonalRecordCard(records: List<PersonalRecord>) {
 
 @Composable
 private fun HeatmapCard(weeks: List<HeatmapWeek>) {
+    val emptyCell = MaterialTheme.colorScheme.surfaceContainerHigh
+    val trainedCell = MaterialTheme.colorScheme.primary
     val maxVol = remember(weeks) {
         weeks.flatMap { it.days }.filterNotNull().maxOfOrNull { it.volume } ?: 1.0
     }
@@ -365,7 +399,7 @@ private fun HeatmapCard(weeks: List<HeatmapWeek>) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text("近一年训练", fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-                Text("已练 $trainedDays 天", fontSize = 13.sp, color = IOSSystemBlue, fontWeight = FontWeight.Medium)
+                Text("已练 $trainedDays 天", fontSize = 13.sp, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Medium)
             }
             Spacer(modifier = Modifier.height(12.dp))
             Row(
@@ -383,10 +417,10 @@ private fun HeatmapCard(weeks: List<HeatmapWeek>) {
                                 Box(modifier = Modifier.size(11.dp))
                             } else {
                                 val cellColor = when {
-                                    !day.trained -> Color(0xFFEDEFF4)
+                                    !day.trained -> emptyCell
                                     else -> {
-                                        val ratio = (day.volume / maxVol).toFloat().coerceIn(0.12f, 1f)
-                                        IOSSystemBlue.copy(alpha = 0.22f + 0.78f * ratio)
+                                        val ratio = (day.volume / maxVol.coerceAtLeast(1.0)).toFloat().coerceIn(0.12f, 1f)
+                                        trainedCell.copy(alpha = 0.22f + 0.78f * ratio)
                                     }
                                 }
                                 Box(
@@ -408,13 +442,13 @@ private fun HeatmapCard(weeks: List<HeatmapWeek>) {
             ) {
                 Text("少", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(modifier = Modifier.width(6.dp))
-                Box(Modifier.size(11.dp).clip(RoundedCornerShape(2.5.dp)).background(Color(0xFFEDEFF4)))
+                Box(Modifier.size(11.dp).clip(RoundedCornerShape(2.5.dp)).background(emptyCell))
                 Spacer(modifier = Modifier.width(3.dp))
-                Box(Modifier.size(11.dp).clip(RoundedCornerShape(2.5.dp)).background(IOSSystemBlue.copy(alpha = 0.35f)))
+                Box(Modifier.size(11.dp).clip(RoundedCornerShape(2.5.dp)).background(trainedCell.copy(alpha = 0.35f)))
                 Spacer(modifier = Modifier.width(3.dp))
-                Box(Modifier.size(11.dp).clip(RoundedCornerShape(2.5.dp)).background(IOSSystemBlue.copy(alpha = 0.7f)))
+                Box(Modifier.size(11.dp).clip(RoundedCornerShape(2.5.dp)).background(trainedCell.copy(alpha = 0.7f)))
                 Spacer(modifier = Modifier.width(3.dp))
-                Box(Modifier.size(11.dp).clip(RoundedCornerShape(2.5.dp)).background(IOSSystemBlue))
+                Box(Modifier.size(11.dp).clip(RoundedCornerShape(2.5.dp)).background(trainedCell))
                 Spacer(modifier = Modifier.width(6.dp))
                 Text("多（训练量）", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -456,7 +490,7 @@ private fun EstimatedOneRmCard(records: List<Estimated1RM>) {
                         "${String.format("%.1f", rec.estimatedOneRm)} kg",
                         fontSize = 16.sp,
                         fontWeight = FontWeight.Bold,
-                        color = IOSSystemBlue
+                        color = MaterialTheme.colorScheme.primary
                     )
                 }
             }
@@ -468,7 +502,7 @@ private fun EstimatedOneRmCard(records: List<Estimated1RM>) {
 private fun formatAxisVolume(value: Double): String = when {
     value >= 100000 -> String.format("%.0fk", value / 1000)
     value >= 1000 -> String.format("%.1fk", value / 1000)
-    else -> String.format("%.0f", value)
+    else -> com.example.lutielog.data.MetricSpec.trimNum(value)
 }
 
 private fun formatHours(totalMin: Int): String {

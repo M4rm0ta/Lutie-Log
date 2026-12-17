@@ -52,10 +52,9 @@ import androidx.compose.ui.unit.sp
 import com.example.lutielog.data.SetSummary
 import com.example.lutielog.data.entity.WorkoutSession
 import com.example.lutielog.data.entity.WorkoutSet
+import com.example.lutielog.pose.FormReview
+import com.example.lutielog.pose.PoseScoreRecord
 import com.example.lutielog.data.repository.WorkoutRepository
-import com.example.lutielog.ui.theme.IOSSystemBlue
-import com.example.lutielog.ui.theme.IOSSystemGray6
-import com.example.lutielog.ui.theme.IOSSystemGreen
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -175,10 +174,10 @@ private fun DayCard(group: DayGroup, repository: WorkoutRepository, onDelete: (W
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(
-                    modifier = Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(IOSSystemBlue.copy(alpha = 0.1f)),
+                    modifier = Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.1f)),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(Icons.Default.FitnessCenter, contentDescription = null, tint = IOSSystemBlue, modifier = Modifier.size(24.dp))
+                    Icon(Icons.Default.FitnessCenter, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp))
                 }
                 Spacer(modifier = Modifier.width(14.dp))
                 Column(modifier = Modifier.weight(1f)) {
@@ -219,7 +218,7 @@ private fun SessionDetail(session: WorkoutSession, repository: WorkoutRepository
         sets = repository.getSetsBySessionOnce(session.id)
     }
 
-    val timeFormat = SimpleDateFormat("HH:mm", Locale.getDefault())
+    val timeFormat = SimpleDateFormat("HH:mm", androidx.compose.ui.platform.LocalConfiguration.current.locales[0])
     val startTime = timeFormat.format(Date(session.startTime))
     // 容错：未正常结束的遗留会话，用最后一组时间补全结束时刻 / 时长 / 训练量
     val lastSetTime = sets.maxOfOrNull { it.createdAt }
@@ -228,7 +227,7 @@ private fun SessionDetail(session: WorkoutSession, repository: WorkoutRepository
     val durationSec = if (session.durationSec > 0) session.durationSec
     else endMs?.let { ((it - session.startTime).coerceAtLeast(0L) / 1000).toInt() } ?: 0
     val volume = if (session.totalVolume > 0) session.totalVolume
-    else sets.sumOf { it.weightKg * it.reps }
+    else sets.filter { it.setType != "warmup" }.sumOf { it.weightKg * it.reps }
 
     Column(modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
         Row(
@@ -243,16 +242,17 @@ private fun SessionDetail(session: WorkoutSession, repository: WorkoutRepository
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
-                    modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(IOSSystemGreen.copy(alpha = 0.12f)).padding(horizontal = 8.dp, vertical = 3.dp)
+                    modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.primaryContainer).padding(horizontal = 8.dp, vertical = 3.dp)
                 ) {
                     Text(
                         text = formatDuration(durationSec),
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium,
-                        color = IOSSystemGreen
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
                     )
                 }
-                IconButton(
+                if (session.endTime == null) Text("进行中", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
+                else IconButton(
                     onClick = { onDelete(session) },
                     modifier = Modifier.size(34.dp)
                 ) {
@@ -281,7 +281,7 @@ private fun SessionDetail(session: WorkoutSession, repository: WorkoutRepository
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(
-                        modifier = Modifier.size(6.dp).clip(RoundedCornerShape(3.dp)).background(IOSSystemGray6)
+                        modifier = Modifier.size(6.dp).clip(RoundedCornerShape(3.dp)).background(MaterialTheme.colorScheme.primary)
                     )
                     Spacer(modifier = Modifier.width(10.dp))
                     Text(name, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.width(110.dp))
@@ -291,6 +291,16 @@ private fun SessionDetail(session: WorkoutSession, repository: WorkoutRepository
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.weight(1f)
                     )
+                }
+                exerciseSets.filter { it.poseScore != null }.forEach { set ->
+                    val score = remember(set.poseScore) { PoseScoreRecord.decode(set.poseScore) }
+                    if (score != null) {
+                        var opened by remember(set.id) { mutableStateOf(false) }
+                        TextButton(onClick = { opened = !opened }) {
+                            Text("第 ${set.setIndex} 组 · " + if (opened) "收起评分" else "查看视觉评分")
+                        }
+                        if (opened) FormReview(score.form, score.detected, set.reps)
+                    }
                 }
             }
         }

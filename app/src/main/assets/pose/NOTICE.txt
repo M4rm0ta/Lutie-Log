@@ -1,0 +1,13 @@
+YOLO26n-Pose (Ultralytics)
+Publisher: Ultralytics
+Model information: https://docs.ultralytics.com/models/yolo26/
+License: AGPL-3.0. See LICENSE-AGPL-3.0.txt and https://www.ultralytics.com/license
+
+This package includes an ONNX export of the COCO-pretrained yolo26n-pose.pt
+checkpoint. The project exports the weights at 384 x 384 for single-image
+inference, using the raw pose head and application-side NMS.
+Source checkpoint SHA-256:
+eb3bb8268828aeaf515cec23a4bfafd793944a86fe9af94ba7823609c14522a9
+Packaged ONNX SHA-256:
+26da28f25f593c3f316431bb6ab0ee9dc479f2c7faf35a153b05a12bd2e7b4e6
+Export script: tools/pose/export_model.py

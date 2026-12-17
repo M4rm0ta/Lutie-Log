@@ -14,8 +14,8 @@ android {
         applicationId = "com.example.lutielog"
         minSdk = 26
         targetSdk = 37
-        versionCode = 9
-        versionName = "2.7"
+        versionCode = 15
+        versionName = "2.13"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -38,6 +38,9 @@ android {
 }
 
 dependencies {
+    implementation(libs.camera.camera2)
+    implementation(libs.camera.lifecycle)
+    implementation(libs.onnxruntime.android)
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.compose.material3)

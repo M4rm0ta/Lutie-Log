@@ -1,6 +1,9 @@
 package com.example.lutielog.ui.theme
 
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 
 // iOS 系统颜色（浅色模式）
 val IOSSystemBlue = Color(0xFF007AFF)
@@ -36,3 +39,10 @@ val IOSSecondaryBackgroundDark = Color(0xFF1C1C1E)
 val IOSLabelDark = Color(0xFFFFFFFF)
 val IOSSecondaryLabelDark = Color(0xFFEBEBF5).copy(alpha = 0.6f)
 val IOSSeparatorDark = Color(0xFF38383A).copy(alpha = 0.6f)
+
+internal data class TrainingStatusColors(val completed: Color, val warmup: Color, val drop: Color)
+private val lightStatus = TrainingStatusColors(Color(0xFF17603C), Color(0xFF794307), Color(0xFF714397))
+private val darkStatus = TrainingStatusColors(Color(0xFF86D5A7), Color(0xFFFFCA92), Color(0xFFDAB0F3))
+
+internal val trainingStatusColors: TrainingStatusColors
+    @Composable get() = if (MaterialTheme.colorScheme.surface.luminance() < .179f) darkStatus else lightStatus

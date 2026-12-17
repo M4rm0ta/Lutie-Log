@@ -18,8 +18,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.layout.ContentScale
@@ -29,8 +32,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.lutielog.R
-import com.example.lutielog.ui.theme.IOSSystemBlue
-import com.example.lutielog.ui.theme.IOSSystemGray6
 import kotlin.math.roundToInt
 
 /**
@@ -117,13 +118,14 @@ fun MuscleBodySelector(
     val prepared = remember(front) { prepareBody(front) }
     val regionList = if (front) FRONT_REGIONS else BACK_REGIONS
     val bodyDrawable = if (front) R.drawable.muscle_front_body else R.drawable.muscle_back_body
+    val colors = MaterialTheme.colorScheme
 
     Box(
         modifier = modifier
             .fillMaxWidth()
             .height(286.dp)
             .clip(RoundedCornerShape(18.dp))
-            .background(IOSSystemGray6.copy(alpha = 0.55f))
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
             .pointerInput(front) {
                 detectTapGestures { offset ->
                     val scale = minOf(size.width / BodyMuscleData.VIEW_W, size.height / BodyMuscleData.VIEW_H)
@@ -142,6 +144,7 @@ fun MuscleBodySelector(
         Image(
             painter = painterResource(bodyDrawable),
             contentDescription = "人体肌肉图",
+            colorFilter = ColorFilter.tint(lerp(colors.surface, colors.onSurfaceVariant, .32f), BlendMode.Modulate),
             modifier = Modifier.fillMaxSize(),
             contentScale = ContentScale.Fit
         )
@@ -151,6 +154,7 @@ fun MuscleBodySelector(
             Image(
                 painter = painterResource(region.drawableId),
                 contentDescription = null,
+                colorFilter = ColorFilter.tint(if (active) colors.primary else colors.onSurfaceVariant),
                 modifier = Modifier
                     .fillMaxSize()
                     .alpha(
@@ -169,12 +173,12 @@ fun MuscleBodySelector(
                 text = "$selectedGroup 部位",
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = Color.White,
+                color = MaterialTheme.colorScheme.onPrimary,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .padding(bottom = 8.dp)
                     .clip(RoundedCornerShape(10.dp))
-                    .background(IOSSystemBlue.copy(alpha = 0.9f))
+                    .background(MaterialTheme.colorScheme.primary)
                     .padding(horizontal = 12.dp, vertical = 4.dp)
             )
         }

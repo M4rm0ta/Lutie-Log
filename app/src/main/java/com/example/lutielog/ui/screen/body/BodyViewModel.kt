@@ -10,15 +10,22 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
+data class WeightDay(val date: java.time.LocalDate, val records: List<BodyWeight>) {
+    val averageKg = records.map { it.weightKg }.average()
+}
+
+internal fun dailyWeights(records: List<BodyWeight>, zone: java.time.ZoneId): List<WeightDay> =
+    records.groupBy { java.time.Instant.ofEpochMilli(it.measuredAt).atZone(zone).toLocalDate() }
+        .toSortedMap().map { (date, rows) ->
+            WeightDay(date, rows.sortedWith(compareByDescending<BodyWeight> { it.measuredAt }.thenByDescending { it.id }))
+        }
+
 data class BodyUiState(
     val weights: List<BodyWeight> = emptyList(), // 接口返回倒序（最新在前）
     val weightInput: String = "",
     val fatInput: String = "",
     val showAddDialog: Boolean = false
-) {
-    // 图表用正序（旧 -> 新）
-    val chartPoints: List<BodyWeight> get() = weights.sortedBy { it.measuredAt }
-}
+)
 
 class BodyViewModel(private val repository: WorkoutRepository) : ViewModel() {
 
@@ -69,7 +76,8 @@ class BodyViewModel(private val repository: WorkoutRepository) : ViewModel() {
         val state = _uiState.value
         val w = state.weightInput.trim().toDoubleOrNull() ?: return
         if (w !in 20.0..300.0) return
-        val fat = state.fatInput.trim().toDoubleOrNull() ?: 0.0
+        val fat = if (state.fatInput.isBlank()) 0.0 else state.fatInput.toDoubleOrNull() ?: return
+        if (fat !in 0.0..100.0) return
         viewModelScope.launch {
             repository.insertBodyWeight(
                 BodyWeight(

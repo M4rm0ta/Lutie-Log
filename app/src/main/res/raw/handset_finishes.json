@@ -1,0 +1,57 @@
+[
+  {
+    "id": "handset.orange",
+    "name": "星宇橙",
+    "preferred": "light",
+    "compactAction": true,
+    "reference": "iPhone 17 Pro / Pro Max",
+    "swatch": "#EC7A3D",
+    "light": {"canvas":"#F47A32","surface":"#FFF3E9","ink":"#201710","muted":"#402314","action":"#201B18","onAction":"#FFF6EA","line":"#AE4C1A"},
+    "dark": {"canvas":"#79300B","surface":"#82340F","ink":"#FFF5E8","muted":"#FFDFBF","action":"#FFB373","onAction":"#301505","line":"#A85023"}
+  },
+  {
+    "id": "handset.deep-blue",
+    "name": "深蓝",
+    "preferred": "dark",
+    "reference": "iPhone 17 Pro / Pro Max",
+    "swatch": "#35455D",
+    "light": {"canvas":"#E3E8EF","surface":"#F2F5F8","ink":"#202C3F","muted":"#526179","action":"#344C6C","onAction":"#F8FBFF","line":"#BBC6D2"},
+    "dark": {"canvas":"#202C40","surface":"#2A394E","ink":"#F1F4FA","muted":"#B6C8DD","action":"#B8CEE7","onAction":"#18293B","line":"#455770"}
+  },
+  {
+    "id": "handset.glacier",
+    "name": "冰川蓝",
+    "preferred": "light",
+    "reference": "iPhone 18 Pro / Pro Max",
+    "swatch": "#ADCAD9",
+    "light": {"canvas":"#E0EBF0","surface":"#F0F6F8","ink":"#223542","muted":"#4E6571","action":"#3C6175","onAction":"#F8FCFE","line":"#B3C9D2"},
+    "dark": {"canvas":"#1D303B","surface":"#283D49","ink":"#ECF6F8","muted":"#B2CAD5","action":"#B7D7E8","onAction":"#192C38","line":"#425B69"}
+  },
+  {
+    "id": "handset.burgundy",
+    "name": "勃艮第红",
+    "preferred": "dark",
+    "reference": "iPhone 18 Pro / Pro Max",
+    "swatch": "#713A48",
+    "light": {"canvas":"#F0E2E4","surface":"#FAF1F2","ink":"#40262E","muted":"#73535E","action":"#743A4B","onAction":"#FFF8F8","line":"#D1B7BE"},
+    "dark": {"canvas":"#38242C","surface":"#452E37","ink":"#FFF2F3","muted":"#DBBAC5","action":"#E0B7C3","onAction":"#38212A","line":"#694952"}
+  },
+  {
+    "id": "handset.black",
+    "name": "纯黑",
+    "preferred": "dark",
+    "reference": "iPhone 18 Pro / Pro Max",
+    "swatch": "#000000",
+    "light": {"canvas":"#E8E8E9","surface":"#F6F6F7","ink":"#121214","muted":"#515155","action":"#080808","onAction":"#FAFAFA","line":"#BDBDBF"},
+    "dark": {"canvas":"#000000","surface":"#141416","ink":"#F4F4F5","muted":"#BABABE","action":"#ECECED","onAction":"#101012","line":"#353537"}
+  },
+  {
+    "id": "handset.silver",
+    "name": "银色",
+    "preferred": "light",
+    "reference": "iPhone 18 Pro / Pro Max",
+    "swatch": "#C9CBCF",
+    "light": {"canvas":"#DFE1E4","surface":"#F5F6F7","ink":"#22262B","muted":"#575B63","action":"#373C43","onAction":"#FAFBFC","line":"#B2B6BE"},
+    "dark": {"canvas":"#26282C","surface":"#313337","ink":"#F2F3F4","muted":"#C5C7CC","action":"#D6D9DC","onAction":"#202226","line":"#555961"}
+  }
+]
